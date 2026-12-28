@@ -43,6 +43,10 @@ export const PUBLIC_ARTWORK_ROUTES = {
   DETAIL: '/artworks/:slug',
 } as const;
 
+export const PUBLIC_ARTIST_ROUTES = {
+  BASE: '/artist',
+} as const;
+
 export const PUBLIC_SERIES_ROUTES = {
   BASE: '/series',
   DETAIL: '/series/:slug',
