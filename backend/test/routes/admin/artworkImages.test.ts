@@ -176,6 +176,23 @@ describe('admin artwork image routes', () => {
 
     expect(response.status).toBe(204);
     expect(destroy).toHaveBeenCalledWith('artworks/delete-me');
+    expect(await prisma.artworkImage.findUnique({ where: { id } })).toBeNull();
+  });
+
+  it('still deletes the image when Cloudinary fails', async () => {
+    const created = await supertest(app.server)
+      .post(baseUrl(artworkId))
+      .set('Authorization', `Bearer ${token}`)
+      .send({ url: 'https://example.com/cloud-down.jpg', publicId: 'artworks/cloud-down' });
+    const { id } = created.body as ImageBody;
+
+    destroy.mockRejectedValueOnce(new Error('Cloudinary is down'));
+    const response = await supertest(app.server)
+      .delete(detailUrl(artworkId, id))
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(204);
+    expect(await prisma.artworkImage.findUnique({ where: { id } })).toBeNull();
   });
 
   it('returns 404 when deleting an unknown image', async () => {

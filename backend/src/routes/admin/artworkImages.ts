@@ -5,7 +5,7 @@ import {
   ADMIN_ARTWORK_IMAGE_ROUTES,
 } from '@noumenona-gallery/shared';
 import { prisma } from '~/lib/prisma.js';
-import { cloudinary } from '~/lib/cloudinary.js';
+import { destroyCloudinaryAssets } from '~/lib/cloudinaryAssets.js';
 import type { ArtworkImageParams, ArtworkImageDetailParams } from '~/common/types.js';
 
 export default function artworkImagesAdminRoutes(fastify: FastifyInstance) {
@@ -51,16 +51,8 @@ export default function artworkImagesAdminRoutes(fastify: FastifyInstance) {
       });
       if (!image) return reply.notFound();
 
-      const destroyResult = (await cloudinary.uploader.destroy(image.publicId)) as {
-        result: string;
-      };
-      if (destroyResult.result !== 'ok') {
-        request.log.warn(
-          { publicId: image.publicId, cloudinaryResult: destroyResult.result },
-          'Cloudinary asset was not destroyed as expected',
-        );
-      }
       await prisma.artworkImage.delete({ where: { id: image.id } });
+      await destroyCloudinaryAssets([image.publicId], request.log);
 
       return reply.status(204).send();
     },

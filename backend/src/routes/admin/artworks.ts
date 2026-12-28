@@ -1,21 +1,13 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import {
   createArtworkSchema,
   updateArtworkSchema,
   ADMIN_ARTWORK_ROUTES,
 } from '@noumenona-gallery/shared';
 import { prisma } from '~/lib/prisma.js';
+import { destroyCloudinaryAssets } from '~/lib/cloudinaryAssets.js';
 import { uniqueArtworkSlug } from '~/lib/slug.js';
 import type { IdParams } from '~/common/types.js';
-
-async function artworkExistsOrNotFound(id: string, reply: FastifyReply): Promise<boolean> {
-  const exists = await prisma.artwork.findUnique({ where: { id } });
-  if (!exists) {
-    reply.notFound();
-    return false;
-  }
-  return true;
-}
 
 export default function artworksAdminRoutes(fastify: FastifyInstance) {
   fastify.get(ADMIN_ARTWORK_ROUTES.BASE, async () => {
@@ -69,9 +61,19 @@ export default function artworksAdminRoutes(fastify: FastifyInstance) {
   });
 
   fastify.delete<IdParams>(ADMIN_ARTWORK_ROUTES.DETAIL, async (request, reply) => {
-    if (!(await artworkExistsOrNotFound(request.params.id, reply))) return;
+    const artwork = await prisma.artwork.findUnique({
+      where: { id: request.params.id },
+      select: { id: true, images: { select: { publicId: true } } },
+    });
+    if (!artwork) return reply.notFound();
 
-    await prisma.artwork.delete({ where: { id: request.params.id } });
+    // Image rows go with the artwork via onDelete: Cascade.
+    await prisma.artwork.delete({ where: { id: artwork.id } });
+    await destroyCloudinaryAssets(
+      artwork.images.map((image) => image.publicId),
+      request.log,
+    );
+
     return reply.status(204).send();
   });
 }

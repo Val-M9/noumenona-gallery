@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import supertest from 'supertest';
 import type { FastifyInstance } from 'fastify';
 import { API_PREFIXES, ADMIN_ARTWORK_ROUTES } from '@noumenona-gallery/shared';
@@ -6,6 +6,16 @@ import { buildApp } from '~/app.js';
 import { prisma } from '~/lib/prisma.js';
 import { createTestAdminAndLogin } from '../../helpers/auth.js';
 import { ensureTestArtist } from '../../helpers/artist.js';
+
+const { destroy } = vi.hoisted(() => ({
+  destroy: vi.fn().mockResolvedValue({ result: 'ok' }),
+}));
+
+vi.mock('~/lib/cloudinary.js', () => ({
+  cloudinary: {
+    uploader: { destroy },
+  },
+}));
 
 const TEST_ADMIN_EMAIL = 'artworks-admin-test@example.com';
 const TEST_ADMIN_PASSWORD = 'correct-password';
@@ -237,6 +247,54 @@ describe('admin artwork routes', () => {
       .get(detailUrl(id))
       .set('Authorization', `Bearer ${token}`);
     expect(getResponse.status).toBe(404);
+  });
+
+  it('destroys every Cloudinary asset of a deleted artwork', async () => {
+    const artwork = await prisma.artwork.create({
+      data: {
+        slug: `${SLUG_PREFIX}delete-with-images`,
+        title: 'Delete With Images',
+        artistId: (await ensureTestArtist()).id,
+        images: {
+          create: [
+            { url: 'https://example.com/1.jpg', publicId: 'artworks/test-delete-1' },
+            { url: 'https://example.com/2.jpg', publicId: 'artworks/test-delete-2' },
+          ],
+        },
+      },
+    });
+    destroy.mockClear();
+
+    const response = await supertest(app.server)
+      .delete(detailUrl(artwork.id))
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(204);
+    expect(destroy).toHaveBeenCalledTimes(2);
+    expect(destroy).toHaveBeenCalledWith('artworks/test-delete-1');
+    expect(destroy).toHaveBeenCalledWith('artworks/test-delete-2');
+    expect(await prisma.artworkImage.count({ where: { artworkId: artwork.id } })).toBe(0);
+  });
+
+  it('still deletes the artwork when Cloudinary fails', async () => {
+    const artwork = await prisma.artwork.create({
+      data: {
+        slug: `${SLUG_PREFIX}delete-cloudinary-fails`,
+        title: 'Delete Cloudinary Fails',
+        artistId: (await ensureTestArtist()).id,
+        images: {
+          create: [{ url: 'https://example.com/3.jpg', publicId: 'artworks/test-delete-3' }],
+        },
+      },
+    });
+    destroy.mockRejectedValueOnce(new Error('Cloudinary is down'));
+
+    const response = await supertest(app.server)
+      .delete(detailUrl(artwork.id))
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(204);
+    expect(await prisma.artwork.findUnique({ where: { id: artwork.id } })).toBeNull();
   });
 
   it('returns 404 when deleting an unknown artwork', async () => {
