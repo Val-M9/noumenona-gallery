@@ -1,11 +1,12 @@
 import { buildApp } from '~/app.js';
 import { prisma } from '~/lib/prisma.js';
+import { env } from '~/lib/env.js';
 
 const app = await buildApp();
 
 const start = async () => {
   try {
-    await app.listen({ port: 3000 });
+    await app.listen({ port: env.PORT });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

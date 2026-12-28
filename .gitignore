@@ -33,3 +33,7 @@ coverage/
 # Prisma
 prisma/*.db
 prisma/dev.db*
+
+# Claude Code — локальні інструкції, тільки для себе
+CLAUDE.md
+CLAUDE.local.md
